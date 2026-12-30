@@ -4,7 +4,8 @@ import WebKit
 
 enum Files {
     static let welcome = Bundle.main.url(forResource: "Welcome", withExtension: "md")!
-    static let extensions = ["md", "markdown", "mdown", "mkd", "mkdn", "mdwn"]
+    static let diagramExtensions = ["mmd", "mermaid"]
+    static let extensions = ["md", "markdown", "mdown", "mkd", "mkdn", "mdwn"] + diagramExtensions
     static let openTypes = extensions.compactMap { UTType(filenameExtension: $0) } + [UTType.plainText]
 
     static func accepts(_ url: URL) -> Bool {
@@ -33,8 +34,8 @@ enum Files {
         case notFile, encoding
         var errorDescription: String? {
             switch self {
-            case .notFile: return "Choose a Markdown file to read."
-            case .encoding: return "Leafmark can read Markdown saved as UTF-8 or UTF-16 text."
+            case .notFile: return "Choose a Markdown or Mermaid file to read."
+            case .encoding: return "Leafmark can read UTF-8 or UTF-16 text."
             }
         }
     }

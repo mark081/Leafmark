@@ -14,8 +14,8 @@ enum Smoke {
         print("PASS  \(label)")
     }
 
-    static func wait(_ label: String, _ test: @escaping () async throws -> Bool) async throws {
-        for _ in 0..<100 {
+    static func wait(_ label: String, attempts: Int = 100, _ test: @escaping () async throws -> Bool) async throws {
+        for _ in 0..<attempts {
             if try await test() { print("PASS  \(label)"); return }
             try await Task.sleep(for: .milliseconds(70))
         }
@@ -41,6 +41,9 @@ enum Smoke {
         }
         try await wait("Welcome document and outline") { reader.headings.count == 7 && reader.words > 100 }
         try await wait("Bundled image rendered") { try await js("document.querySelector('img')?.naturalWidth > 0") }
+        try await wait("Welcome diagram rendered offline", attempts: 250) {
+            try await js("!!document.querySelector('.mermaid-diagram svg')")
+        }
         try check(try await js("document.querySelectorAll('table').length === 2 && document.querySelectorAll('input:checked').length === 2 && !!document.querySelector('pre code.language-swift')"), "Tables, checked tasks and fenced code")
         reader.page.jump(3)
         try await wait("Jump to heading") { try await js("window.scrollY > 50") }
@@ -110,6 +113,139 @@ enum Smoke {
         try await wait("External edits refresh automatically") { reader.headings.first?.title == "Updated in another app" }
         reader.travel(1)
         try await wait("Forward navigation") { reader.headings.first?.title == "Linked" }
+
+        let diagrams = dir.appendingPathComponent("Diagrams.md")
+        let markdown = """
+        # Diagrams
+
+        ```mermaid
+        flowchart LR
+            A[Draft] --> B[Published]
+        ```
+
+        ```mermaid
+        flowchart LR
+            A[Unclosed
+        ```
+
+        ```mermaid
+        sequenceDiagram
+            Reader->>Server: Fetch
+            Server-->>Reader: Reply
+        ```
+
+        ```text
+        flowchart LR
+        A --> B
+        ```
+        """
+        try markdown.write(to: diagrams, atomically: true, encoding: .utf8)
+        reader.open(diagrams)
+        try await wait("Mermaid flowchart and sequence diagram render around a broken block", attempts: 250) {
+            guard reader.headings.first?.title == "Diagrams" else { return false }
+            return try await js("""
+                (() => {
+                    const charts = [...document.querySelectorAll('article .mermaid-diagram svg')];
+                    return charts.length === 2 &&
+                        charts[0].textContent.includes('Published') && charts[1].textContent.includes('Reply') &&
+                        charts.every(svg => svg.getBoundingClientRect().width > 0 && svg.getBoundingClientRect().height > 0);
+                })()
+                """)
+        }
+        try await wait("Invalid Mermaid shows an error and preserves the original code") {
+            try await js("""
+                !!document.querySelector('article .mermaid-error') &&
+                [...document.querySelectorAll('article pre code')].some(code =>
+                    code.textContent.trim() === 'flowchart LR\\n    A[Unclosed')
+                """)
+        }
+        try check(try await js("document.querySelector('article pre code.language-text')?.textContent.trim() === 'flowchart LR\\nA --> B'"),
+                  "Ordinary code fences containing diagram syntax remain code")
+        try check(try await js("""
+            (() => {
+                const figure = document.querySelector('.mermaid-diagram');
+                const button = figure.querySelector('[aria-label="Show diagram code"]');
+                button.click();
+                const visible = !!figure.querySelector('pre:not([hidden]) code') && figure.querySelector('.diagram-canvas').hidden;
+                button.click();
+                return visible && !!figure.querySelector('.diagram-canvas:not([hidden]) svg');
+            })()
+            """), "Individual diagram code toggle")
+        try check(try await js("""
+            (() => {
+                document.querySelector('[aria-label="Expand diagram"]').click();
+                const dialog = document.querySelector('.diagram-viewer[open]');
+                const chart = dialog.querySelector('svg');
+                const width = chart.getBoundingClientRect().width;
+                dialog.querySelector('[aria-label="Zoom in"]').click();
+                const larger = chart.getBoundingClientRect().width;
+                dialog.querySelector('[aria-label="Fit diagram"]').click();
+                return width > 0 && larger > width && chart.getBoundingClientRect().width === width;
+            })()
+            """), "Expanded diagram zoom and fit")
+        _ = try await view.evaluateJavaScript("document.querySelector('[aria-label=\"Close diagram\"]').click()")
+        try await wait("Closing the viewer restores the inline diagram") {
+            try await js("!document.querySelector('dialog') && document.querySelectorAll('article .mermaid-diagram svg').length === 2")
+        }
+        reader.showSource = true
+        try await wait("Mermaid source retains all Markdown fences verbatim") {
+            let source = try await view.evaluateJavaScript("document.querySelector('#source:not([hidden])')?.textContent ?? ''")
+            return source as? String == markdown
+        }
+        reader.showSource = false
+        try await wait("Diagrams remain available after switching back to preview") {
+            try await js("document.querySelectorAll('article:not([hidden]) .mermaid-diagram svg').length === 2")
+        }
+        try """
+        # Updated diagram
+
+        ~~~Mermaid
+        graph TD
+          A[Changed] --> B[Updated]
+          click A "https://example.invalid/"
+        ~~~
+        """.write(to: diagrams, atomically: true, encoding: .utf8)
+        try await wait("A saved change replaces diagrams and clears prior errors") {
+            try await js("""
+                document.querySelector('.mermaid-diagram svg')?.textContent.includes('Changed') &&
+                !document.querySelector('.mermaid-error, .mermaid-diagram svg a, .mermaid-diagram svg image')
+                """)
+        }
+
+        let gallery = dir.appendingPathComponent("Gallery.md")
+        let examples = [
+            "classDiagram\nAnimal <|-- Duck",
+            "erDiagram\nCUSTOMER ||--o{ ORDER : places",
+            "stateDiagram-v2\n[*] --> Ready\nReady --> Done",
+            "pie\n  \"Pines\" : 30\n  \"Firs\" : 70",
+            "gantt\n  title Schedule\n  section Design\n  Review :a1, 2026-03-01, 3d",
+            "mindmap\n  root((Camp))\n    Tent\n    Stove",
+            "gitGraph\n  commit\n  commit"
+        ]
+        try examples.map { "```mermaid\n\($0)\n```" }.joined(separator: "\n\n")
+            .write(to: gallery, atomically: true, encoding: .utf8)
+        reader.open(gallery)
+        try await wait("Class, ER, state, pie, Gantt, mind map and Git diagrams") {
+            try await js("document.querySelectorAll('.mermaid-diagram svg').length === \(examples.count) && !document.querySelector('.mermaid-error')")
+        }
+
+        for ext in ["mmd", "mermaid"] {
+            let file = dir.appendingPathComponent("Route.\(ext)")
+            let route = "flowchart LR\n  Start --> \(ext)\n"
+            try route.write(to: file, atomically: true, encoding: .utf8)
+            reader.openFiles([file])
+            try await wait("Standalone .\(ext) diagram") {
+                guard Files.accepts(file), reader.url == file else { return false }
+                return try await js("document.querySelector('.mermaid-diagram svg')?.textContent.includes('\(ext)') === true")
+            }
+            reader.showSource = true
+            try await wait("Standalone .\(ext) source has no added fences") {
+                let source = try await view.evaluateJavaScript("document.querySelector('#source:not([hidden])')?.textContent ?? ''")
+                return source as? String == route
+            }
+            reader.showSource = false
+        }
+
         let empty = dir.appendingPathComponent("empty.md")
         try Data().write(to: empty)
         reader.open(empty)
@@ -117,6 +253,8 @@ enum Smoke {
             guard reader.words == 0 else { return false }
             return try await js("!!document.querySelector('.empty')")
         }
+        try check(try await js("!document.querySelector('article .mermaid-diagram, article .mermaid-error, article svg')"),
+                  "Switching files clears previous diagrams and errors")
         let binary = dir.appendingPathComponent("invalid.md")
         try Data([0, 1, 2, 3]).write(to: binary)
         try check((try? Files.read(binary)) == nil, "Binary file rejected")

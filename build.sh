@@ -20,8 +20,8 @@ if [[ "${1:-}" == "--test" ]]; then
     plutil -replace CFBundleIdentifier -string local.leafmark.tests "$app/Info.plist"
     plutil -remove CFBundleDocumentTypes "$app/Info.plist"
 fi
-cp Resources/Vendor/markdown-it.* "$app/Resources/Vendor/"
-cp Resources/{Reader.js,Reader.css,Welcome.md,lake.svg} "$app/Resources/"
+cp Resources/Vendor/{markdown-it,mermaid}.* "$app/Resources/Vendor/"
+cp Resources/{Reader.js,Diagrams.js,Reader.css,Welcome.md,lake.svg} "$app/Resources/"
 cp Icon/Leafmark.icns "$app/Resources/"
 codesign --force --sign - --timestamp=none "${app%/Contents}"
 codesign --verify --strict "${app%/Contents}"

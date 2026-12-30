@@ -151,7 +151,7 @@ final class Reader: ObservableObject {
             let parts = href.split(separator: "#", maxSplits: 1)
             open(local, anchor: parts.count > 1 ? String(parts[1]) : "")
         } else {
-            notice = "This link doesn’t point to a Markdown file, web page, or email address."
+            notice = "This link doesn’t point to a supported document, web page, or email address."
         }
     }
 

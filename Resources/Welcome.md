@@ -20,13 +20,22 @@ Markdown uses a few simple characters to format plain text. Try switching betwee
 - [x] Check the weather forecast
 - [ ] Pack a picnic and a spare paddle
 
-### Code blocks
+### Code and diagrams
 
 ```swift
 let lakes = ["Emerald", "Louise", "Moraine"]
 for lake in lakes {
     print("Next stop: \(lake) Lake")
 }
+```
+
+Leafmark draws Mermaid diagrams offline. Choose **Expand** to zoom in, or **Code** to see how the diagram was written.
+
+```mermaid
+flowchart LR
+    A([Boat launch]) --> B{Calm water?}
+    B -->|Yes| C[Paddle to the island]
+    B -->|No| D[Walk the lakeshore]
 ```
 
 ### Tables

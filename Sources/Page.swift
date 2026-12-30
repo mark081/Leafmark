@@ -44,7 +44,25 @@ final class Page: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     private static func resource(_ name: String, _ ext: String) -> String {
         try! String(contentsOf: Bundle.main.url(forResource: name, withExtension: ext)!, encoding: .utf8)
     }
-    private static let script = resource("Vendor/markdown-it.min", "js") + "\n" + resource("Reader", "js")
+    private static let script = ["Vendor/markdown-it.min", "Diagrams", "Reader"]
+        .map { resource($0, "js") }.joined(separator: "\n")
+
+    // Inject only the bundled library, and only when a document actually uses it.
+    // This leaves the page's script and network policy unchanged.
+    private final class MermaidLoader: NSObject, WKScriptMessageHandlerWithReply {
+        private static let library = Page.resource("Vendor/mermaid.min", "js")
+
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
+                                   replyHandler: @escaping @MainActor (Any?, String?) -> Void) {
+            guard message.frameInfo.isMainFrame, let webView = message.webView else {
+                replyHandler(nil, "The document is no longer available.")
+                return
+            }
+            webView.evaluateJavaScript(Self.library) { _, error in
+                replyHandler(error == nil, error?.localizedDescription)
+            }
+        }
+    }
     private static let html = """
     <!doctype html><html><head><meta charset="utf-8">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src leafmark-image: https:; base-uri 'none'; form-action 'none'">
@@ -59,6 +77,7 @@ final class Page: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         config.setURLSchemeHandler(images, forURLScheme: "leafmark-image")
         let content = config.userContentController
         content.addUserScript(WKUserScript(source: Self.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        content.addScriptMessageHandler(MermaidLoader(), contentWorld: .page, name: "loadMermaid")
         view = ReadingView(frame: .zero, configuration: config)
         super.init()
         content.add(self, name: "reader")
@@ -122,9 +141,10 @@ final class Page: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         guard ready, let reader, reader.revision > 0 else { return }
         images.directory = reader.url.deletingLastPathComponent()
         images.revision = reader.revision
-        call("window.renderDocument(text, number, preserve, anchor, sourceMode)", [
+        call("window.renderDocument(text, number, preserve, anchor, sourceMode, diagram)", [
             "text": reader.text, "number": reader.revision, "preserve": preserving,
-            "anchor": reader.pendingAnchor, "sourceMode": reader.showSource
+            "anchor": reader.pendingAnchor, "sourceMode": reader.showSource,
+            "diagram": Files.diagramExtensions.contains(reader.url.pathExtension.lowercased())
         ])
         reader.pendingAnchor = ""
     }

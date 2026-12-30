@@ -22,14 +22,23 @@
     return '<img src="' + escape(url) + '" alt="' + escape(alt) + '">';
   };
 
-  function prepareMarkdown(text) {
+  function prepareMarkdown(text, diagram) {
     const env = {};
-    const tokens = md.parse(text, env);
+    const tokens = diagram ? [] : md.parse(text, env);
     const lines = [];
     for (const token of tokens) {
       if (token.type === "heading_open") lines.push(token.map[0]);
     }
-    article.innerHTML = md.renderer.render(tokens, md.options, env);
+    if (diagram) {
+      const pre = document.createElement("pre");
+      const code = document.createElement("code");
+      code.className = "language-mermaid";
+      code.textContent = text;
+      pre.append(code);
+      article.replaceChildren(pre);
+    } else {
+      article.innerHTML = md.renderer.render(tokens, md.options, env);
+    }
     const words = (article.textContent.match(/[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*/gu) || []).length;
     if (!text.trim()) article.innerHTML = '<p class="empty">This document is empty.</p>';
 
@@ -77,6 +86,7 @@
       };
       pre.appendChild(button);
     });
+    window.renderDiagrams(article);
     return words;
   }
 
@@ -148,12 +158,12 @@
     document.documentElement.style.fontSize = (17 * zoom / 100) + "px";
   };
 
-  window.renderDocument = (text, number, preserve, anchor, sourceMode) => {
+  window.renderDocument = (text, number, preserve, anchor, sourceMode, diagram) => {
     revision = number;
     current = -1;
     const oldY = preserve ? window.scrollY : 0;
     source.replaceChildren();
-    const words = prepareMarkdown(text);
+    const words = prepareMarkdown(text, diagram);
     window.setMode(text, sourceMode);
     window.scrollTo(0, oldY);
     if (anchor) jump(anchor);
@@ -162,6 +172,7 @@
   };
 
   window.setMode = (text, showSource) => {
+    document.querySelector("dialog[open]")?.close();
     const progress = window.scrollY / Math.max(1, document.documentElement.scrollHeight - innerHeight);
     raw = showSource;
     current = -1;
