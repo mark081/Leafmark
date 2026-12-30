@@ -5,6 +5,7 @@ Leafmark is a read-only Markdown viewer for macOS. Choose **File → Open** (⌘
 ## Reading
 
 - Click a heading in the outline to jump to that section.
+- Preview and Source use the full reading pane. Hide the sidebar with **⌥⌘S** for more room.
 - Use **⌘F** to search and **⌘G** to find the next match.
 - Click **Source** or press **⇧⌘M** to see the original Markdown.
 - Use **Aa** to pick a typeface and switch between light, dark, and system appearance.
@@ -24,7 +25,7 @@ flowchart LR
 ```
 ````
 
-Choose **Expand** to zoom and scroll through a large diagram. **Fit** brings the entire diagram back into view. Press **Esc** or choose **Done** to return to the document.
+Choose **Expand** to zoom and scroll through a large diagram. **Fit Width** fills the pane as you resize the window. **Fit** shows the entire diagram at once. Press **Esc** or choose **Done** to return to the document.
 
 Choose **Code** above a diagram to see or copy the Mermaid syntax. If a block fails to render, Leafmark shows the original code and an error beside it. The rest of the document stays readable.
 

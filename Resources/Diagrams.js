@@ -34,24 +34,36 @@
     const pane = document.createElement("div");
     pane.className = "diagram-pane";
     const { width, height } = svg.viewBox.baseVal;
-    let scale = 1, fit = true;
+    let scale = 1, mode = "width";
+    const fit = button("Fit", () => resize("fit"), "Fit diagram");
+    const fitWidth = button("Fit Width", () => resize("width"), "Fit width");
     const smaller = button("−", () => resize(scale / 1.25), "Zoom out");
     const larger = button("+", () => resize(scale * 1.25), "Zoom in");
     const percent = button("100%", () => resize(1), "Actual size");
+    smaller.className = "zoom-out";
+    percent.className = "zoom-percent";
     function resize(value) {
       const x = (pane.scrollLeft + pane.clientWidth / 2) / Math.max(1, pane.scrollWidth);
       const y = (pane.scrollTop + pane.clientHeight / 2) / Math.max(1, pane.scrollHeight);
-      fit = value === undefined;
-      scale = fit ? Math.min((pane.clientWidth - 32) / width, (pane.clientHeight - 32) / height, 2)
-                  : Math.min(5, Math.max(0.05, value));
+      const style = getComputedStyle(pane);
+      const across = (pane.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)) / width;
+      const down = (pane.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)) / height;
+      const whole = Math.min(across, down);
+      const minimum = Math.min(0.05, whole), maximum = Math.max(5, across);
+      mode = value;
+      if (mode === "width") scale = across;
+      else if (mode === "fit") scale = whole;
+      else scale = Math.min(maximum, Math.max(minimum, value));
+      fit.setAttribute("aria-pressed", mode === "fit");
+      fitWidth.setAttribute("aria-pressed", mode === "width");
       svg.style.width = (width * scale) + "px";
       percent.textContent = Math.round(scale * 100) + "%";
-      smaller.disabled = scale <= 0.05;
-      larger.disabled = scale >= 5;
+      smaller.disabled = scale <= minimum;
+      larger.disabled = scale >= maximum;
       pane.scrollLeft = x * pane.scrollWidth - pane.clientWidth / 2;
       pane.scrollTop = y * pane.scrollHeight - pane.clientHeight / 2;
     }
-    tools.append(button("Fit", () => resize(), "Fit diagram"), smaller, percent, larger,
+    tools.append(fit, fitWidth, smaller, percent, larger,
       button("Done", () => dialog.close(), "Close diagram"));
     dialog.append(tools, pane);
     document.body.append(dialog);
@@ -59,8 +71,11 @@
     canvas.style.height = canvas.offsetHeight + "px";
     pane.append(svg);
     dialog.showModal();
-    resize();
-    const observer = new ResizeObserver(() => { if (fit && dialog.open) resize(); });
+    resize(mode);
+    pane.scrollTop = 0;
+    const observer = new ResizeObserver(() => {
+      if (dialog.open && typeof mode === "string") resize(mode);
+    });
     observer.observe(pane);
     function restore() {
       window.removeEventListener("beforeprint", restore);
@@ -85,7 +100,7 @@
     // Diagrams are static. Never bind author-defined callbacks or navigation.
     svg.querySelectorAll("a").forEach(link => link.replaceWith(...link.childNodes));
     svg.style.removeProperty("max-width");
-    svg.style.setProperty("--diagram-width", svg.viewBox.baseVal.width / 17 + "rem");
+    svg.style.removeProperty("width");
     svg.removeAttribute("height");
 
     const figure = document.createElement("figure");

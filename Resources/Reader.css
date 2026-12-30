@@ -12,6 +12,7 @@
   --quote: #f1f8f5;
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
   --body: -apple-system, BlinkMacSystemFont, sans-serif;
+  --page-inset: clamp(16px, 2vw, 24px);
   accent-color: var(--tint);
 }
 @media (prefers-color-scheme: dark) {
@@ -39,10 +40,8 @@ body {
   overflow-wrap: anywhere;
 }
 article {
-  max-width: 750px;
-  width: calc(100% - clamp(48px, 12vw, 140px));
-  margin: 0 auto;
-  padding: clamp(28px, 5vw, 56px) 0 80px;
+  width: 100%;
+  padding: clamp(28px, 5vw, 56px) var(--page-inset) 80px;
 }
 body.serif article { font-family: Georgia, Times, serif; }
 body.mono article { font-family: var(--mono); font-size: .92rem; }
@@ -128,7 +127,7 @@ th:first-child { border-top-left-radius: 7px; }
 th:last-child { border-top-right-radius: 7px; }
 #source {
   margin: 0;
-  padding: 2em clamp(22px, 5vw, 50px) 5em;
+  padding: 2em var(--page-inset) 5em;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   background: transparent;
@@ -171,7 +170,7 @@ th:last-child { border-top-right-radius: 7px; }
 .diagram-canvas { padding: 15px 16px 22px; }
 .diagram-canvas svg, .diagram-pane svg {
   display: block;
-  width: min(var(--diagram-width), 100%);
+  width: 100%;
   height: auto;
   margin: auto;
   flex: none;
@@ -194,8 +193,9 @@ th:last-child { border-top-right-radius: 7px; }
 }
 .diagram-viewer::backdrop { background: #101a1666; }
 .diagram-viewer .diagram-tools { padding: 10px; border-bottom: 1px solid var(--rule); }
-.diagram-viewer button:first-child { margin-right: auto; }
-.diagram-viewer button:nth-child(3) { min-width: 53px; font-variant-numeric: tabular-nums; }
+.diagram-viewer button[aria-pressed="true"] { color: var(--tint); background: var(--quote); border-color: var(--accent); }
+.diagram-viewer .zoom-out { margin-left: auto; }
+.diagram-viewer .zoom-percent { min-width: 53px; font-variant-numeric: tabular-nums; }
 .diagram-viewer button:last-child { margin-left: auto; background: #19735a; color: white; }
 .diagram-pane { display: flex; flex: 1; overflow: auto; padding: 16px; overscroll-behavior: contain; }
 body:has(.diagram-viewer[open]) { overflow: hidden; }
