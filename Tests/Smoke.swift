@@ -1,0 +1,127 @@
+import UniformTypeIdentifiers
+import AppKit
+import WebKit
+
+@MainActor
+enum Smoke {
+    struct Failure: Error, CustomStringConvertible {
+        var description: String
+        init(_ message: String) { description = message }
+    }
+
+    static func check(_ condition: Bool, _ label: String) throws {
+        guard condition else { throw Failure(label) }
+        print("PASS  \(label)")
+    }
+
+    static func wait(_ label: String, _ test: @escaping () async throws -> Bool) async throws {
+        for _ in 0..<100 {
+            if try await test() { print("PASS  \(label)"); return }
+            try await Task.sleep(for: .milliseconds(70))
+        }
+        throw Failure("Timeout · " + label)
+    }
+
+    static func run(_ controller: ReaderWindow) async {
+        do {
+            try await verify(controller)
+            print("All Leafmark checks passed.")
+            NSApp.terminate(nil)
+        } catch {
+            print("FAIL  \(error) · \(controller.reader.notice ?? "No document error")")
+            exit(1)
+        }
+    }
+
+    static func verify(_ controller: ReaderWindow) async throws {
+        let reader = controller.reader
+        let view = reader.page.view
+        func js(_ script: String) async throws -> Bool {
+            try await view.evaluateJavaScript(script) as? Bool == true
+        }
+        try await wait("Welcome document and outline") { reader.headings.count == 7 && reader.words > 100 }
+        try await wait("Bundled image rendered") { try await js("document.querySelector('img')?.naturalWidth > 0") }
+        try check(try await js("document.querySelectorAll('table').length === 2 && document.querySelectorAll('input:checked').length === 2 && !!document.querySelector('pre code.language-swift')"), "Tables, checked tasks and fenced code")
+        reader.page.jump(3)
+        try await wait("Jump to heading") { try await js("window.scrollY > 50") }
+        reader.showSource = true
+        try await wait("Source mode contains the complete Markdown") {
+            let result = try await view.evaluateJavaScript("document.querySelector('#source').textContent") as? String
+            return result == reader.text
+        }
+        reader.showSource = false
+
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let dir = root.appendingPathComponent("Notes", isDirectory: true)
+        let pictures = dir.appendingPathComponent("my images", isDirectory: true)
+        try fm.createDirectory(at: pictures, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let page = dir.appendingPathComponent("Read Me.md")
+        let second = dir.appendingPathComponent("Linked Page.markdown")
+        let image = Bundle.main.url(forResource: "lake", withExtension: "svg")!
+        try fm.copyItem(at: image, to: pictures.appendingPathComponent("lake 1.svg"))
+        try fm.copyItem(at: image, to: root.appendingPathComponent("outside.svg"))
+        try fm.createSymbolicLink(at: dir.appendingPathComponent("escape.svg"), withDestinationURL: root.appendingPathComponent("outside.svg"))
+        try """
+        # Café 植物
+
+        **Bold** and ~~removed~~ plus `code`.
+
+        <script>window.unwanted = true</script>
+
+        [Next](Linked%20Page.markdown#second)
+        ![Local](my%20images/lake%201.svg)
+        ![No access](../outside.svg)
+        ![Symlink](escape.svg)
+        ![Private](https://example.invalid/test.png)
+
+        ## Duplicate
+        ## Duplicate
+        """.write(to: page, atomically: true, encoding: .utf8)
+        let linked = "# Linked\n\n" + String(repeating: "Paragraph.\n\n", count: 40) + "## Second\n\nMore text"
+        try linked.write(to: second, atomically: true, encoding: .utf16)
+        let bytes = try Data(contentsOf: page)
+        reader.openFiles([page])
+        try await wait("UTF-8 file, recent files and document title") {
+            reader.headings.first?.title == "Café 植物" && RecentFiles.shared.urls.first == page && controller.window?.title == page.lastPathComponent
+        }
+        try await wait("Relative images with spaces, blocked traversal and symlinks") {
+            try await js("document.querySelector('img')?.naturalWidth > 0 && document.querySelectorAll('.missing').length === 2")
+        }
+        try check(try await js("!!document.querySelector('strong') && !!document.querySelector('s') && !!document.querySelector('code') && document.querySelectorAll('h2')[1].dataset.anchor === 'duplicate-1'"), "Inline formatting and duplicate heading IDs")
+        try check(try await js("!window.unwanted && !document.querySelector('script') && document.querySelectorAll('.load').length === 1 && !document.querySelector('img[src^=https]')"), "Inert HTML and opt-in remote images")
+        reader.query = "not-in-document"
+        reader.find()
+        try await wait("No search matches") { reader.noMatch }
+        reader.query = "Café"
+        reader.find()
+        try await wait("Search hit") { !reader.noMatch }
+        reader.endSearch()
+        _ = try await view.evaluateJavaScript("document.querySelector('a').click()")
+        try await wait("Relative Markdown link with anchor, UTF-16") {
+            guard reader.headings.last?.title == "Second", reader.text == linked else { return false }
+            return try await js("window.scrollY > 100")
+        }
+        reader.travel(-1)
+        try await wait("Back navigation") { reader.headings.first?.title == "Café 植物" && reader.canGoForward }
+        try check(try Data(contentsOf: page) == bytes, "Opening, searching and following links leave file bytes untouched")
+        try "# Updated in another app".write(to: page, atomically: true, encoding: .utf8)
+        try await wait("External edits refresh automatically") { reader.headings.first?.title == "Updated in another app" }
+        reader.travel(1)
+        try await wait("Forward navigation") { reader.headings.first?.title == "Linked" }
+        let empty = dir.appendingPathComponent("empty.md")
+        try Data().write(to: empty)
+        reader.open(empty)
+        try await wait("Empty Markdown file and word count") {
+            guard reader.words == 0 else { return false }
+            return try await js("!!document.querySelector('.empty')")
+        }
+        let binary = dir.appendingPathComponent("invalid.md")
+        try Data([0, 1, 2, 3]).write(to: binary)
+        try check((try? Files.read(binary)) == nil, "Binary file rejected")
+        try check(Files.accepts(page) && Files.accepts(second) && !Files.accepts(binary.deletingPathExtension().appendingPathExtension("png")), "Supported file extensions")
+        let systemType = UTType(filenameExtension: "md")
+        print("System Markdown type · \(systemType?.identifier ?? "unknown")")
+    }
+}
