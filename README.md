@@ -25,7 +25,9 @@ flowchart LR
 ```
 ````
 
-Choose **Expand** to zoom and scroll through a large diagram. **Fit Width** fills the pane as you resize the window. **Fit** shows the entire diagram at once. Press **Esc** or choose **Done** to return to the document.
+Diagrams keep their natural size in a wide window. In a narrow window they shrink by up to 15%, then scroll sideways within the diagram to keep labels readable.
+
+Choose **Expand** to view a diagram at 100% and adjust its zoom. **Fit** shows the entire diagram. **Fit Width** lets you enlarge it to fill the pane. Press **Esc** or choose **Done** to return to the document.
 
 Choose **Code** above a diagram to see or copy the Mermaid syntax. If a block fails to render, Leafmark shows the original code and an error beside it. The rest of the document stays readable.
 

@@ -34,7 +34,7 @@
     const pane = document.createElement("div");
     pane.className = "diagram-pane";
     const { width, height } = svg.viewBox.baseVal;
-    let scale = 1, mode = "width";
+    let scale = 1, mode = 1;
     const fit = button("Fit", () => resize("fit"), "Fit diagram");
     const fitWidth = button("Fit Width", () => resize("width"), "Fit width");
     const smaller = button("−", () => resize(scale / 1.25), "Zoom out");
@@ -48,7 +48,7 @@
       const style = getComputedStyle(pane);
       const across = (pane.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)) / width;
       const down = (pane.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)) / height;
-      const whole = Math.min(across, down);
+      const whole = Math.min(1, across, down);
       const minimum = Math.min(0.05, whole), maximum = Math.max(5, across);
       mode = value;
       if (mode === "width") scale = across;
@@ -68,11 +68,12 @@
     dialog.append(tools, pane);
     document.body.append(dialog);
     // Move the single SVG so fragment references always point to its own markers.
+    const scrollLeft = canvas.scrollLeft;
     canvas.style.height = canvas.offsetHeight + "px";
     pane.append(svg);
     dialog.showModal();
     resize(mode);
-    pane.scrollTop = 0;
+    pane.scrollTo(scrollLeft, 0);
     const observer = new ResizeObserver(() => {
       if (dialog.open && typeof mode === "string") resize(mode);
     });
@@ -85,6 +86,7 @@
       svg.style.removeProperty("width");
       canvas.style.removeProperty("height");
       canvas.append(svg);
+      canvas.scrollLeft = scrollLeft;
       dialog.remove();
     }
     dialog.onclose = restore;
@@ -101,6 +103,7 @@
     svg.querySelectorAll("a").forEach(link => link.replaceWith(...link.childNodes));
     svg.style.removeProperty("max-width");
     svg.style.removeProperty("width");
+    svg.style.setProperty("--diagram-width", svg.viewBox.baseVal.width + "px");
     svg.removeAttribute("height");
 
     const figure = document.createElement("figure");

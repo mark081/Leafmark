@@ -155,6 +155,7 @@
 
   window.setReaderStyle = (font, zoom) => {
     document.body.className = font;
+    document.documentElement.style.setProperty("--reader-zoom", zoom / 100);
     document.documentElement.style.fontSize = (17 * zoom / 100) + "px";
   };
 

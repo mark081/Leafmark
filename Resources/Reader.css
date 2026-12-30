@@ -167,13 +167,21 @@ th:last-child { border-top-right-radius: 7px; }
 .diagram-tools span { margin-right: auto; }
 .diagram-tools button { font-size: 12px; padding: 4px 9px; }
 .diagram-tools button:disabled { opacity: .45; cursor: default; }
-.diagram-canvas { padding: 15px 16px 22px; }
+.diagram-canvas {
+  padding: 15px 16px 22px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
 .diagram-canvas svg, .diagram-pane svg {
   display: block;
-  width: 100%;
   height: auto;
   margin: auto;
   flex: none;
+}
+.diagram-canvas svg {
+  /* Keep a typical 16px label above 13px before switching to local scrolling. */
+  --natural-width: calc(var(--diagram-width) * var(--reader-zoom, 1));
+  width: clamp(calc(var(--natural-width) * .85), 100%, var(--natural-width));
 }
 .mermaid-diagram pre { margin: 8px 0 0; border-radius: 0; }
 .mermaid-error {
@@ -212,6 +220,7 @@ body:has(.diagram-viewer[open]) { overflow: hidden; }
   article, #source { margin: 0; padding: 0; width: 100%; max-width: none; }
   pre { white-space: pre-wrap; }
   tr, img, blockquote, .mermaid-diagram { break-inside: avoid; }
-  .diagram-canvas svg { max-height: 90vh; }
+  .diagram-canvas { overflow: visible; }
+  .diagram-canvas svg { width: min(100%, var(--diagram-width)); max-height: 90vh; }
   button, .diagram-tools { display: none; }
 }

@@ -54,28 +54,52 @@ enum Smoke {
                 };
                 const width = contentWidth(document.querySelector('article'));
                 const canvas = document.querySelector('.diagram-canvas');
+                const available = contentWidth(canvas);
+                const chart = canvas.querySelector('svg');
+                const nativeWidth = chart.viewBox.baseVal.width;
+                const expected = Math.min(nativeWidth, Math.max(available, 0.85 * nativeWidth));
+                const box = chart.getBoundingClientRect();
+                const centered = Math.abs(box.left + box.width / 2 -
+                    (canvas.getBoundingClientRect().left + canvas.clientWidth / 2)) <= 1;
                 return root.scrollWidth <= root.clientWidth && width >= root.clientWidth - 49 &&
-                    ['h1', 'table', 'article > pre', '.mermaid-diagram'].every(selector =>
+                    ['h1', 'article > p', 'table', 'article > pre', '.mermaid-diagram'].every(selector =>
                         Math.abs(document.querySelector(selector).getBoundingClientRect().width - width) <= 1) &&
-                    Math.abs(canvas.querySelector('svg').getBoundingClientRect().width - contentWidth(canvas)) <= 1;
+                    Math.abs(box.width - expected) <= 1 &&
+                    (expected > available + 1 ? canvas.scrollWidth > canvas.clientWidth : centered);
             })()
             """
         let normalWidth = Int(view.bounds.width)
         reader.sidebar = false
-        try await wait("Markdown and Mermaid expand when the sidebar closes") {
+        try await wait("Markdown expands and the diagram stays centered when the sidebar closes") {
             try await js("innerWidth > \(normalWidth) + 100 && " + fillsPane)
         }
         reader.sidebar = true
         try await wait("Markdown and Mermaid fit when the sidebar reopens") {
             try await js("Math.abs(innerWidth - \(normalWidth)) <= 1 && " + fillsPane)
         }
-        if let window = controller.window, window.frame.width > 800 {
+        if let window = controller.window {
             let frame = window.frame
-            window.setFrame(NSRect(origin: frame.origin, size: NSSize(width: 760, height: frame.height)), display: true)
-            try await wait("Narrow window reflows without horizontal page scrolling") {
-                try await js("innerWidth < \(normalWidth) - 20 && " + fillsPane)
+            let sidebarWidth = frame.width - view.bounds.width
+            defer { window.setFrame(frame, display: true) }
+            for width in [760, 1200] {
+                var target = frame
+                target.size.width = CGFloat(width)
+                window.setFrame(target, display: true)
+                let expected = Int((target.width - sidebarWidth).rounded())
+                try await wait("Reading pane follows the window to \(width) points with sidebar open") {
+                    guard abs(view.bounds.width - CGFloat(expected)) <= 1 else { return false }
+                    return try await js("Math.abs(innerWidth - \(expected)) <= 1 && " + fillsPane)
+                }
+                let sizes = try await view.evaluateJavaScript("""
+                    ['article > p', '.mermaid-diagram', '.diagram-canvas svg'].map(selector =>
+                        Math.round(document.querySelector(selector).getBoundingClientRect().width))
+                    """) as? [Int] ?? []
+                print("      Pane \(Int(view.bounds.width.rounded())) pt, paragraph, figure and SVG \(sizes) px")
+                if width == 1200 {
+                    try check(sizes.count == 3 && sizes[0] > 750 && sizes[1] > 750 && sizes[2] < sizes[1],
+                              "Widening restores full-width text and figure without stretching the diagram")
+                }
             }
-            window.setFrame(frame, display: true)
         }
         reader.page.jump(3)
         try await wait("Jump to heading") { try await js("window.scrollY > 50") }
@@ -219,10 +243,11 @@ enum Smoke {
                 const width = chart.getBoundingClientRect().width;
                 dialog.querySelector('[aria-label="Zoom in"]').click();
                 const larger = chart.getBoundingClientRect().width;
-                dialog.querySelector('[aria-label="Fit diagram"]').click();
-                return width > 0 && larger > width && chart.getBoundingClientRect().width === width;
+                dialog.querySelector('[aria-label="Actual size"]').click();
+                return Math.abs(width - chart.viewBox.baseVal.width) <= 1 && larger > width &&
+                    Math.abs(chart.getBoundingClientRect().width - width) <= 1;
             })()
-            """), "Expanded diagram zoom and fit")
+            """), "Small expanded diagrams start at actual size and reset after zoom")
         _ = try await view.evaluateJavaScript("document.querySelector('[aria-label=\"Close diagram\"]').click()")
         try await wait("Closing the viewer restores the inline diagram") {
             try await js("!document.querySelector('dialog') && document.querySelectorAll('article .mermaid-diagram svg').length === 2")
@@ -236,15 +261,17 @@ enum Smoke {
                 const available = pane.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
                 const svg = pane.querySelector('svg');
                 const fills = () => Math.abs(svg.getBoundingClientRect().width - available) <= 1;
-                const initial = fills();
+                const initial = Math.abs(svg.getBoundingClientRect().width - svg.viewBox.baseVal.width) <= 1;
                 dialog.querySelector('[aria-label="Fit diagram"]').click();
-                const fits = svg.getBoundingClientRect().height <= pane.clientHeight;
+                const fits = svg.getBoundingClientRect().height <= pane.clientHeight &&
+                    svg.getBoundingClientRect().width <= available + 1 &&
+                    dialog.querySelector('[aria-label="Fit diagram"]').getAttribute('aria-pressed') === 'true';
                 dialog.querySelector('[aria-label="Fit width"]').click();
                 const restored = fills();
                 dialog.close();
                 return initial && fits && restored;
             })()
-            """), "Expanded diagrams fill available width and can fit the entire chart")
+            """), "Expanded diagrams enlarge to fit the pane only on request")
         reader.showSource = true
         try await wait("Mermaid source retains all Markdown fences verbatim") {
             let source = try await view.evaluateJavaScript("document.querySelector('#source:not([hidden])')?.textContent ?? ''")
@@ -278,7 +305,8 @@ enum Smoke {
             "pie\n  \"Pines\" : 30\n  \"Firs\" : 70",
             "gantt\n  title Schedule\n  section Design\n  Review :a1, 2026-03-01, 3d",
             "mindmap\n  root((Camp))\n    Tent\n    Stove",
-            "gitGraph\n  commit\n  commit"
+            "gitGraph\n  commit\n  commit",
+            "flowchart LR\nA --> B --> C --> D --> E --> F --> G --> H"
         ]
         try examples.map { "```mermaid\n\($0)\n```" }.joined(separator: "\n\n")
             .write(to: gallery, atomically: true, encoding: .utf8)
@@ -286,6 +314,18 @@ enum Smoke {
         try await wait("Class, ER, state, pie, Gantt, mind map and Git diagrams") {
             try await js("document.querySelectorAll('.mermaid-diagram svg').length === \(examples.count) && !document.querySelector('.mermaid-error')")
         }
+        try check(try await js("""
+            (() => {
+                const canvas = [...document.querySelectorAll('.diagram-canvas')].at(-1);
+                const svg = canvas.querySelector('svg');
+                const scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
+                const root = document.documentElement;
+                canvas.scrollLeft = 100;
+                return Math.abs(scale - 0.85) < 0.002 && canvas.scrollLeft > 0 &&
+                    ['auto', 'scroll'].includes(getComputedStyle(canvas).overflowX) &&
+                    root.scrollWidth <= root.clientWidth;
+            })()
+            """), "Wide diagrams stop shrinking at 85% and scroll locally without page overflow")
 
         for ext in ["mmd", "mermaid"] {
             let file = dir.appendingPathComponent("Route.\(ext)")
